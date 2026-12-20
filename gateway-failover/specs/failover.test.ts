@@ -1,9 +1,10 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option } from "effect"
 import { TestClock } from "effect/testing"
+import { SwitchFailure } from "../src/domain/Problem.ts"
 import type { Status } from "../src/domain/Status.ts"
 import { runFailover } from "../src/failover/Failover.ts"
-import { activeLink, probeCount, published, setReachable, switches, world } from "./support/World.ts"
+import { activeLink, probeCount, published, setReachable, setSwitchFails, switches, world } from "./support/World.ts"
 
 describe("failover", () => {
   it.effect("moves to the backup link after the primary has been down for two minutes", () =>
@@ -176,11 +177,45 @@ describe("failover", () => {
 
       const statuses = yield* published
       const expected: ReadonlyArray<Status> = [
-        { active: Option.some("primary"), primaryUp: true, backupUp: true },
-        { active: Option.some("primary"), primaryUp: false, backupUp: true },
-        { active: Option.some("backup"), primaryUp: false, backupUp: true },
+        { active: Option.some("primary"), primaryUp: true, backupUp: true, problem: Option.none() },
+        { active: Option.some("primary"), primaryUp: false, backupUp: true, problem: Option.none() },
+        { active: Option.some("backup"), primaryUp: false, backupUp: true, problem: Option.none() },
       ]
       assert.deepStrictEqual(statuses, expected)
     }).pipe(Effect.provide(world())),
+  )
+
+  it.effect("reports a failed switch and retries it on the next cycle", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("2 minutes")
+      const afterFailure = yield* published
+      const failureReported: Status = {
+        active: Option.some("primary"),
+        primaryUp: false,
+        backupUp: true,
+        problem: Option.some(new SwitchFailure({ link: "backup", message: "supervisor refused" })),
+      }
+      assert.deepStrictEqual(afterFailure.at(-1), failureReported)
+
+      yield* setSwitchFails(false)
+      yield* TestClock.adjust("30 seconds")
+      const afterRetry = yield* published
+      const recovered: Status = { active: Option.some("backup"), primaryUp: false, backupUp: true, problem: Option.none() }
+      assert.deepStrictEqual(afterRetry.at(-1), recovered)
+    }).pipe(Effect.provide(world({ reachable: { primary: false, backup: true }, switchFails: true }))),
+  )
+
+  it.effect("reports a persisting switch failure once", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("5 minutes")
+
+      const statuses = yield* published
+      const failures = statuses.filter((status) => Option.isSome(status.problem))
+      assert.strictEqual(failures.length, 1)
+    }).pipe(Effect.provide(world({ reachable: { primary: false, backup: true }, switchFails: true }))),
   )
 })

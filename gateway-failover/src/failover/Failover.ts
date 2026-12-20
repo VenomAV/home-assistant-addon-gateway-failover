@@ -1,8 +1,9 @@
 import { Clock, Duration, Effect, Equal, Match, Option, Ref } from "effect"
 import type { Link } from "../domain/Link.ts"
 import type { Mode } from "../domain/Mode.ts"
+import { type Problem, SwitchFailure } from "../domain/Problem.ts"
 import type { Status } from "../domain/Status.ts"
-import { HostNetwork } from "../network/HostNetwork.ts"
+import { HostNetwork, type SwitchFailed } from "../network/HostNetwork.ts"
 import { ModeSetting } from "../mode/ModeSetting.ts"
 import { LinkProbe } from "../probe/LinkProbe.ts"
 import { StatusPublisher } from "../status/StatusPublisher.ts"
@@ -58,8 +59,23 @@ const target = (mode: Mode, situation: Situation): Option.Option<Link> =>
     Match.exhaustive,
   )
 
+interface Outcome {
+  readonly active: Option.Option<Link>
+  readonly problem: Option.Option<Problem>
+}
+
 const sameStatus = (a: Status) => (b: Status) =>
-  Equal.equals(a.active, b.active) && a.primaryUp === b.primaryUp && a.backupUp === b.backupUp
+  Equal.equals(a.active, b.active) &&
+  a.primaryUp === b.primaryUp &&
+  a.backupUp === b.backupUp &&
+  Equal.equals(a.problem, b.problem)
+
+const failedSwitch =
+  (active: Option.Option<Link>) =>
+  (error: SwitchFailed): Outcome => ({
+    active,
+    problem: Option.some(new SwitchFailure({ link: error.link, message: error.message })),
+  })
 
 export const runFailover = Effect.gen(function* () {
   const probe = yield* LinkProbe
@@ -82,11 +98,11 @@ export const runFailover = Effect.gen(function* () {
 
   const apply = Effect.fnUntraced(function* (active: Option.Option<Link>, next: Option.Option<Link>) {
     if (Option.isNone(next) || Option.contains(active, next.value)) {
-      return active
+      return { active, problem: Option.none() } satisfies Outcome
     }
     yield* network.use(next.value)
-    return next
-  })
+    return { active: next, problem: Option.none() } satisfies Outcome
+  }, (effect, active) => effect.pipe(Effect.catchTag("SwitchFailed", (error) => Effect.succeed(failedSwitch(active)(error)))))
 
   const publish = Effect.fnUntraced(function* (status: Status) {
     const last = yield* Ref.get(lastPublished)
@@ -108,8 +124,8 @@ export const runFailover = Effect.gen(function* () {
     const mode = yield* modeSetting.current
 
     const next = target(mode, { primary, backupUp, active, now })
-    const applied = yield* apply(active, next)
-    yield* publish({ active: applied, primaryUp, backupUp })
+    const outcome = yield* apply(active, next)
+    yield* publish({ ...outcome, primaryUp, backupUp })
   })
 
   return yield* cycle.pipe(Effect.andThen(Effect.sleep("30 seconds")), Effect.forever)

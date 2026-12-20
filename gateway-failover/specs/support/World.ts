@@ -3,7 +3,7 @@ import type { Link } from "../../src/domain/Link.ts"
 import type { Mode } from "../../src/domain/Mode.ts"
 import type { Status } from "../../src/domain/Status.ts"
 import { ModeSetting } from "../../src/mode/ModeSetting.ts"
-import { HostNetwork } from "../../src/network/HostNetwork.ts"
+import { HostNetwork, SwitchFailed } from "../../src/network/HostNetwork.ts"
 import { LinkProbe } from "../../src/probe/LinkProbe.ts"
 import { StatusPublisher } from "../../src/status/StatusPublisher.ts"
 
@@ -14,6 +14,7 @@ export interface WorldState {
   readonly switches: ReadonlyArray<Link>
   readonly mode: Mode
   readonly published: ReadonlyArray<Status>
+  readonly switchFails: boolean
 }
 
 const initialState: WorldState = {
@@ -23,6 +24,7 @@ const initialState: WorldState = {
   switches: [],
   mode: "automatic",
   published: [],
+  switchFails: false,
 }
 
 export class World extends Context.Service<World, Ref.Ref<WorldState>>()("specs/World") {}
@@ -48,11 +50,13 @@ const hostNetwork = Layer.effect(
     return HostNetwork.of({
       activeLink: Ref.get(world).pipe(Effect.map((state) => state.active)),
       use: (link) =>
-        Ref.update(world, (state) => ({
-          ...state,
-          active: Option.some(link),
-          switches: [...state.switches, link],
-        })),
+        Effect.gen(function* () {
+          const state = yield* Ref.get(world)
+          if (state.switchFails) {
+            return yield* new SwitchFailed({ link, message: "supervisor refused" })
+          }
+          yield* Ref.set(world, { ...state, active: Option.some(link), switches: [...state.switches, link] })
+        }),
     })
   }),
 )
@@ -77,7 +81,7 @@ const statusPublisher = Layer.effect(
   }),
 )
 
-export const world = (overrides: Partial<Pick<WorldState, "reachable" | "active" | "mode">> = {}) =>
+export const world = (overrides: Partial<Pick<WorldState, "reachable" | "active" | "mode" | "switchFails">> = {}) =>
   Layer.mergeAll(linkProbe, hostNetwork, modeSetting, statusPublisher).pipe(
     Layer.provideMerge(Layer.effect(World, Ref.make({ ...initialState, ...overrides }))),
   )
@@ -115,3 +119,6 @@ export const setReachable = (link: Link, reachable: boolean) =>
 
 export const setMode = (mode: Mode) =>
   World.pipe(Effect.flatMap((world) => Ref.update(world, (state) => ({ ...state, mode }))))
+
+export const setSwitchFails = (switchFails: boolean) =>
+  World.pipe(Effect.flatMap((world) => Ref.update(world, (state) => ({ ...state, switchFails }))))
