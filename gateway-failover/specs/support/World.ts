@@ -7,12 +7,14 @@ export interface WorldState {
   readonly reachable: Readonly<Record<Link, boolean>>
   readonly active: Option.Option<Link>
   readonly probes: Readonly<Record<Link, number>>
+  readonly switches: ReadonlyArray<Link>
 }
 
 const initialState: WorldState = {
   reachable: { primary: true, backup: true },
   active: Option.some("primary"),
   probes: { primary: 0, backup: 0 },
+  switches: [],
 }
 
 export class World extends Context.Service<World, Ref.Ref<WorldState>>()("specs/World") {}
@@ -37,12 +39,17 @@ const hostNetwork = Layer.effect(
     const world = yield* World
     return HostNetwork.of({
       activeLink: Ref.get(world).pipe(Effect.map((state) => state.active)),
-      use: (link) => Ref.update(world, (state) => ({ ...state, active: Option.some(link) })),
+      use: (link) =>
+        Ref.update(world, (state) => ({
+          ...state,
+          active: Option.some(link),
+          switches: [...state.switches, link],
+        })),
     })
   }),
 )
 
-export const world = (overrides: Partial<Omit<WorldState, "probes">> = {}) =>
+export const world = (overrides: Partial<Pick<WorldState, "reachable" | "active">> = {}) =>
   Layer.mergeAll(linkProbe, hostNetwork).pipe(
     Layer.provideMerge(Layer.effect(World, Ref.make({ ...initialState, ...overrides }))),
   )
@@ -57,6 +64,11 @@ export const probeCount = (link: Link) =>
     Effect.flatMap(Ref.get),
     Effect.map((state) => state.probes[link]),
   )
+
+export const switches = World.pipe(
+  Effect.flatMap(Ref.get),
+  Effect.map((state) => state.switches),
+)
 
 export const setReachable = (link: Link, reachable: boolean) =>
   World.pipe(

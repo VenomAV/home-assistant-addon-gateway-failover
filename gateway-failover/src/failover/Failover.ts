@@ -61,7 +61,7 @@ export const runFailover = Effect.gen(function* () {
       }
       return
     }
-    if (backupUp && stableFor >= Duration.toMillis(switchToBackupAfter)) {
+    if (!onBackup && backupUp && stableFor >= Duration.toMillis(switchToBackupAfter)) {
       yield* network.use("backup")
     }
   })
