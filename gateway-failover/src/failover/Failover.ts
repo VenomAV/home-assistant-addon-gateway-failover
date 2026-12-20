@@ -17,7 +17,11 @@ export const runFailover = Effect.gen(function* () {
       return
     }
     const downSince = yield* Ref.updateAndGet(primaryDownSince, Option.orElseSome(() => now))
-    if (now - Option.getOrElse(downSince, () => now) >= Duration.toMillis(switchToBackupAfter)) {
+    if (now - Option.getOrElse(downSince, () => now) < Duration.toMillis(switchToBackupAfter)) {
+      return
+    }
+    const backupUp = yield* probe.reaches("backup")
+    if (backupUp) {
       yield* network.use("backup")
     }
   })
