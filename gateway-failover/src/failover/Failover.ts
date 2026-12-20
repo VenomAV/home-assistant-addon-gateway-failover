@@ -4,6 +4,7 @@ import { LinkProbe } from "../probe/LinkProbe.ts"
 
 const switchToBackupAfter = Duration.minutes(2)
 const returnToPrimaryAfter = Duration.minutes(5)
+const backupIdleCadence = Duration.minutes(5)
 
 interface PrimaryStatus {
   readonly up: boolean
@@ -20,6 +21,7 @@ export const runFailover = Effect.gen(function* () {
   const probe = yield* LinkProbe
   const network = yield* HostNetwork
   const primaryStatus = yield* Ref.make(Option.none<PrimaryStatus>())
+  const lastBackupProbe = yield* Ref.make(Option.none<number>())
 
   const cycle = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
@@ -31,6 +33,11 @@ export const runFailover = Effect.gen(function* () {
     const active = yield* network.activeLink
 
     if (primaryUp) {
+      const lastProbe = yield* Ref.get(lastBackupProbe)
+      if (Option.match(lastProbe, { onNone: () => true, onSome: (at) => now - at >= Duration.toMillis(backupIdleCadence) })) {
+        yield* Ref.set(lastBackupProbe, Option.some(now))
+        yield* probe.reaches("backup")
+      }
       if (Option.contains(active, "backup") && stableFor >= Duration.toMillis(returnToPrimaryAfter)) {
         yield* network.use("primary")
       }

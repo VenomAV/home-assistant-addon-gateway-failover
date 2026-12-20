@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { runFailover } from "../src/failover/Failover.ts"
-import { activeLink, setReachable, world } from "./support/World.ts"
+import { activeLink, probeCount, setReachable, world } from "./support/World.ts"
 
 describe("failover", () => {
   it.effect("moves to the backup link after the primary has been down for two minutes", () =>
@@ -71,5 +71,16 @@ describe("failover", () => {
       const afterFiveStableMinutes = yield* activeLink
       assert.strictEqual(afterFiveStableMinutes, "primary")
     }).pipe(Effect.provide(world({ active: Option.some("backup") }))),
+  )
+
+  it.effect("probes the backup every five minutes while the primary is healthy", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("10 minutes")
+
+      const backupProbes = yield* probeCount("backup")
+      assert.strictEqual(backupProbes, 3)
+    }).pipe(Effect.provide(world())),
   )
 })
