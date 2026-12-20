@@ -252,4 +252,17 @@ describe("failover", () => {
       assert.deepStrictEqual(statuses, [reported])
     }).pipe(Effect.provide(world({ active: Option.none(), mode: "observe" }))),
   )
+
+  it.effect("returns to the primary link when the backup fails too", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("0 seconds")
+
+      const applied = yield* switches
+      assert.deepStrictEqual(applied, ["primary"])
+    }).pipe(
+      Effect.provide(world({ reachable: { primary: false, backup: false }, active: Option.some("backup") })),
+    ),
+  )
 })

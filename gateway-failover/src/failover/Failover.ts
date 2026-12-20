@@ -47,7 +47,10 @@ const automaticTarget = ({ primary, backupUp, active, now }: Situation): Option.
   if (primary.up) {
     return stableFor >= Duration.toMillis(returnToPrimaryAfter) ? Option.some("primary") : current
   }
-  return backupUp && stableFor >= Duration.toMillis(switchToBackupAfter) ? Option.some("backup") : current
+  if (!backupUp) {
+    return Option.some("primary")
+  }
+  return stableFor >= Duration.toMillis(switchToBackupAfter) ? Option.some("backup") : current
 }
 
 const target = (mode: Mode, situation: Situation): Option.Option<Link> =>
