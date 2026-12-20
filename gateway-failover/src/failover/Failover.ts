@@ -1,9 +1,11 @@
-import { Clock, Duration, Effect, Match, Option, Ref } from "effect"
+import { Clock, Duration, Effect, Equal, Match, Option, Ref } from "effect"
 import type { Link } from "../domain/Link.ts"
 import type { Mode } from "../domain/Mode.ts"
+import type { Status } from "../domain/Status.ts"
 import { HostNetwork } from "../network/HostNetwork.ts"
 import { ModeSetting } from "../mode/ModeSetting.ts"
 import { LinkProbe } from "../probe/LinkProbe.ts"
+import { StatusPublisher } from "../status/StatusPublisher.ts"
 
 const switchToBackupAfter = Duration.minutes(2)
 const returnToPrimaryAfter = Duration.minutes(5)
@@ -56,10 +58,15 @@ const target = (mode: Mode, situation: Situation): Option.Option<Link> =>
     Match.exhaustive,
   )
 
+const sameStatus = (a: Status) => (b: Status) =>
+  Equal.equals(a.active, b.active) && a.primaryUp === b.primaryUp && a.backupUp === b.backupUp
+
 export const runFailover = Effect.gen(function* () {
   const probe = yield* LinkProbe
   const network = yield* HostNetwork
   const modeSetting = yield* ModeSetting
+  const publisher = yield* StatusPublisher
+  const lastPublished = yield* Ref.make(Option.none<Status>())
   const primaryStatus = yield* Ref.make(Option.none<Observation>())
   const lastBackup = yield* Ref.make(Option.none<BackupObservation>())
 
@@ -73,6 +80,23 @@ export const runFailover = Effect.gen(function* () {
     return up
   })
 
+  const apply = Effect.fnUntraced(function* (active: Option.Option<Link>, next: Option.Option<Link>) {
+    if (Option.isNone(next) || Option.contains(active, next.value)) {
+      return active
+    }
+    yield* network.use(next.value)
+    return next
+  })
+
+  const publish = Effect.fnUntraced(function* (status: Status) {
+    const last = yield* Ref.get(lastPublished)
+    if (Option.exists(last, sameStatus(status))) {
+      return
+    }
+    yield* publisher.publish(status)
+    yield* Ref.set(lastPublished, Option.some(status))
+  })
+
   const cycle = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const primaryUp = yield* probe.reaches("primary")
@@ -84,10 +108,8 @@ export const runFailover = Effect.gen(function* () {
     const mode = yield* modeSetting.current
 
     const next = target(mode, { primary, backupUp, active, now })
-    if (Option.isNone(next) || Option.contains(active, next.value)) {
-      return
-    }
-    yield* network.use(next.value)
+    const applied = yield* apply(active, next)
+    yield* publish({ active: applied, primaryUp, backupUp })
   })
 
   return yield* cycle.pipe(Effect.andThen(Effect.sleep("30 seconds")), Effect.forever)

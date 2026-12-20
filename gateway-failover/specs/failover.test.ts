@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option } from "effect"
 import { TestClock } from "effect/testing"
+import type { Status } from "../src/domain/Status.ts"
 import { runFailover } from "../src/failover/Failover.ts"
-import { activeLink, probeCount, setReachable, switches, world } from "./support/World.ts"
+import { activeLink, probeCount, published, setReachable, switches, world } from "./support/World.ts"
 
 describe("failover", () => {
   it.effect("moves to the backup link after the primary has been down for two minutes", () =>
@@ -163,5 +164,23 @@ describe("failover", () => {
       const applied = yield* switches
       assert.deepStrictEqual(applied, ["primary"])
     }).pipe(Effect.provide(world({ active: Option.none() }))),
+  )
+
+  it.effect("publishes the status only when it changes", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("1 minute")
+      yield* setReachable("primary", false)
+      yield* TestClock.adjust("150 seconds")
+
+      const statuses = yield* published
+      const expected: ReadonlyArray<Status> = [
+        { active: Option.some("primary"), primaryUp: true, backupUp: true },
+        { active: Option.some("primary"), primaryUp: false, backupUp: true },
+        { active: Option.some("backup"), primaryUp: false, backupUp: true },
+      ]
+      assert.deepStrictEqual(statuses, expected)
+    }).pipe(Effect.provide(world())),
   )
 })

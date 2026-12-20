@@ -1,9 +1,11 @@
 import { Context, Effect, Layer, Option, Ref } from "effect"
 import type { Link } from "../../src/domain/Link.ts"
 import type { Mode } from "../../src/domain/Mode.ts"
+import type { Status } from "../../src/domain/Status.ts"
 import { ModeSetting } from "../../src/mode/ModeSetting.ts"
 import { HostNetwork } from "../../src/network/HostNetwork.ts"
 import { LinkProbe } from "../../src/probe/LinkProbe.ts"
+import { StatusPublisher } from "../../src/status/StatusPublisher.ts"
 
 export interface WorldState {
   readonly reachable: Readonly<Record<Link, boolean>>
@@ -11,6 +13,7 @@ export interface WorldState {
   readonly probes: Readonly<Record<Link, number>>
   readonly switches: ReadonlyArray<Link>
   readonly mode: Mode
+  readonly published: ReadonlyArray<Status>
 }
 
 const initialState: WorldState = {
@@ -19,6 +22,7 @@ const initialState: WorldState = {
   probes: { primary: 0, backup: 0 },
   switches: [],
   mode: "automatic",
+  published: [],
 }
 
 export class World extends Context.Service<World, Ref.Ref<WorldState>>()("specs/World") {}
@@ -63,8 +67,18 @@ const modeSetting = Layer.effect(
   }),
 )
 
+const statusPublisher = Layer.effect(
+  StatusPublisher,
+  Effect.gen(function* () {
+    const world = yield* World
+    return StatusPublisher.of({
+      publish: (status) => Ref.update(world, (state) => ({ ...state, published: [...state.published, status] })),
+    })
+  }),
+)
+
 export const world = (overrides: Partial<Pick<WorldState, "reachable" | "active" | "mode">> = {}) =>
-  Layer.mergeAll(linkProbe, hostNetwork, modeSetting).pipe(
+  Layer.mergeAll(linkProbe, hostNetwork, modeSetting, statusPublisher).pipe(
     Layer.provideMerge(Layer.effect(World, Ref.make({ ...initialState, ...overrides }))),
   )
 
@@ -82,6 +96,11 @@ export const probeCount = (link: Link) =>
 export const switches = World.pipe(
   Effect.flatMap(Ref.get),
   Effect.map((state) => state.switches),
+)
+
+export const published = World.pipe(
+  Effect.flatMap(Ref.get),
+  Effect.map((state) => state.published),
 )
 
 export const setReachable = (link: Link, reachable: boolean) =>
