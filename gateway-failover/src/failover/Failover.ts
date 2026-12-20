@@ -1,7 +1,7 @@
 import { Clock, Duration, Effect, Equal, Match, Option, Ref } from "effect"
 import type { Link } from "../domain/Link.ts"
 import type { Mode } from "../domain/Mode.ts"
-import { type Problem, SwitchFailure } from "../domain/Problem.ts"
+import { type Problem, SwitchFailure, UnexpectedGateway } from "../domain/Problem.ts"
 import type { Status } from "../domain/Status.ts"
 import { HostNetwork, type SwitchFailed } from "../network/HostNetwork.ts"
 import { ModeSetting } from "../mode/ModeSetting.ts"
@@ -70,6 +70,9 @@ const sameStatus = (a: Status) => (b: Status) =>
   a.backupUp === b.backupUp &&
   Equal.equals(a.problem, b.problem)
 
+const gatewayProblem = (active: Option.Option<Link>): Option.Option<Problem> =>
+  Option.isNone(active) ? Option.some(new UnexpectedGateway()) : Option.none()
+
 const failedSwitch =
   (active: Option.Option<Link>) =>
   (error: SwitchFailed): Outcome => ({
@@ -98,10 +101,10 @@ export const runFailover = Effect.gen(function* () {
 
   const apply = Effect.fnUntraced(function* (active: Option.Option<Link>, next: Option.Option<Link>) {
     if (Option.isNone(next) || Option.contains(active, next.value)) {
-      return { active, problem: Option.none() } satisfies Outcome
+      return { active, problem: gatewayProblem(active) } satisfies Outcome
     }
     yield* network.use(next.value)
-    return { active: next, problem: Option.none() } satisfies Outcome
+    return { active: next, problem: gatewayProblem(active) } satisfies Outcome
   }, (effect, active) => effect.pipe(Effect.catchTag("SwitchFailed", (error) => Effect.succeed(failedSwitch(active)(error)))))
 
   const publish = Effect.fnUntraced(function* (status: Status) {

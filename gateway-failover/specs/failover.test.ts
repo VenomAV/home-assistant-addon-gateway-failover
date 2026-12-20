@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option } from "effect"
 import { TestClock } from "effect/testing"
-import { SwitchFailure } from "../src/domain/Problem.ts"
+import { SwitchFailure, UnexpectedGateway } from "../src/domain/Problem.ts"
 import type { Status } from "../src/domain/Status.ts"
 import { runFailover } from "../src/failover/Failover.ts"
 import { activeLink, probeCount, published, setReachable, setSwitchFails, switches, world } from "./support/World.ts"
@@ -217,5 +217,39 @@ describe("failover", () => {
       const failures = statuses.filter((status) => Option.isSome(status.problem))
       assert.strictEqual(failures.length, 1)
     }).pipe(Effect.provide(world({ reachable: { primary: false, backup: true }, switchFails: true }))),
+  )
+
+  it.effect("reports an unexpected gateway along with its correction", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("0 seconds")
+
+      const statuses = yield* published
+      const corrected: Status = {
+        active: Option.some("primary"),
+        primaryUp: true,
+        backupUp: true,
+        problem: Option.some(new UnexpectedGateway()),
+      }
+      assert.deepStrictEqual(statuses, [corrected])
+    }).pipe(Effect.provide(world({ active: Option.none() }))),
+  )
+
+  it.effect("reports an unexpected gateway without correcting it in observe mode", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("0 seconds")
+
+      const statuses = yield* published
+      const reported: Status = {
+        active: Option.none(),
+        primaryUp: true,
+        backupUp: true,
+        problem: Option.some(new UnexpectedGateway()),
+      }
+      assert.deepStrictEqual(statuses, [reported])
+    }).pipe(Effect.provide(world({ active: Option.none(), mode: "observe" }))),
   )
 })
