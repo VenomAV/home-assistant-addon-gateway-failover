@@ -83,4 +83,26 @@ describe("failover", () => {
       assert.strictEqual(backupProbes, 3)
     }).pipe(Effect.provide(world())),
   )
+
+  it.effect("probes the backup every thirty seconds while the primary is failing", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("60 seconds")
+
+      const backupProbes = yield* probeCount("backup")
+      assert.strictEqual(backupProbes, 3)
+    }).pipe(Effect.provide(world({ reachable: { primary: false, backup: true } }))),
+  )
+
+  it.effect("probes the backup every thirty seconds while on the backup link", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("60 seconds")
+
+      const backupProbes = yield* probeCount("backup")
+      assert.strictEqual(backupProbes, 3)
+    }).pipe(Effect.provide(world({ active: Option.some("backup") }))),
+  )
 })
