@@ -40,10 +40,11 @@ const isDue = (now: number) => (last: Option.Option<BackupObservation>) =>
 
 const automaticTarget = ({ primary, backupUp, active, now }: Situation): Option.Option<Link> => {
   const stableFor = now - primary.since
+  const current = Option.orElseSome(active, (): Link => "primary")
   if (primary.up) {
-    return stableFor >= Duration.toMillis(returnToPrimaryAfter) ? Option.some("primary") : active
+    return stableFor >= Duration.toMillis(returnToPrimaryAfter) ? Option.some("primary") : current
   }
-  return backupUp && stableFor >= Duration.toMillis(switchToBackupAfter) ? Option.some("backup") : active
+  return backupUp && stableFor >= Duration.toMillis(switchToBackupAfter) ? Option.some("backup") : current
 }
 
 const target = (mode: Mode, situation: Situation): Option.Option<Link> =>

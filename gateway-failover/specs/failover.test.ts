@@ -153,4 +153,15 @@ describe("failover", () => {
       ),
     ),
   )
+
+  it.effect("corrects an unexpected gateway right away", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("0 seconds")
+
+      const applied = yield* switches
+      assert.deepStrictEqual(applied, ["primary"])
+    }).pipe(Effect.provide(world({ active: Option.none() }))),
+  )
 })
