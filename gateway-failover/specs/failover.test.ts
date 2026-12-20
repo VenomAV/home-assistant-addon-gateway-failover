@@ -53,4 +53,23 @@ describe("failover", () => {
       assert.strictEqual(afterFiveMinutes, "primary")
     }).pipe(Effect.provide(world({ active: Option.some("backup") }))),
   )
+
+  it.effect("restarts the five minutes when the primary drops again", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("4 minutes")
+      yield* setReachable("primary", false)
+      yield* TestClock.adjust("30 seconds")
+      yield* setReachable("primary", true)
+
+      yield* TestClock.adjust("4 minutes")
+      const beforeFiveStableMinutes = yield* activeLink
+      assert.strictEqual(beforeFiveStableMinutes, "backup")
+
+      yield* TestClock.adjust("90 seconds")
+      const afterFiveStableMinutes = yield* activeLink
+      assert.strictEqual(afterFiveStableMinutes, "primary")
+    }).pipe(Effect.provide(world({ active: Option.some("backup") }))),
+  )
 })
