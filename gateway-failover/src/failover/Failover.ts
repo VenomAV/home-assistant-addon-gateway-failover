@@ -3,21 +3,40 @@ import { HostNetwork } from "../network/HostNetwork.ts"
 import { LinkProbe } from "../probe/LinkProbe.ts"
 
 const switchToBackupAfter = Duration.minutes(2)
+const returnToPrimaryAfter = Duration.minutes(5)
+
+interface PrimaryStatus {
+  readonly up: boolean
+  readonly since: number
+}
+
+const observe = (up: boolean, now: number) => (previous: Option.Option<PrimaryStatus>) =>
+  previous.pipe(
+    Option.filter((status) => status.up === up),
+    Option.getOrElse((): PrimaryStatus => ({ up, since: now })),
+  )
 
 export const runFailover = Effect.gen(function* () {
   const probe = yield* LinkProbe
   const network = yield* HostNetwork
-  const primaryDownSince = yield* Ref.make(Option.none<number>())
+  const primaryStatus = yield* Ref.make(Option.none<PrimaryStatus>())
 
   const cycle = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const primaryUp = yield* probe.reaches("primary")
+    const previous = yield* Ref.get(primaryStatus)
+    const status = observe(primaryUp, now)(previous)
+    yield* Ref.set(primaryStatus, Option.some(status))
+    const stableFor = now - status.since
+    const active = yield* network.activeLink
+
     if (primaryUp) {
-      yield* Ref.set(primaryDownSince, Option.none())
+      if (Option.contains(active, "backup") && stableFor >= Duration.toMillis(returnToPrimaryAfter)) {
+        yield* network.use("primary")
+      }
       return
     }
-    const downSince = yield* Ref.updateAndGet(primaryDownSince, Option.orElseSome(() => now))
-    if (now - Option.getOrElse(downSince, () => now) < Duration.toMillis(switchToBackupAfter)) {
+    if (stableFor < Duration.toMillis(switchToBackupAfter)) {
       return
     }
     const backupUp = yield* probe.reaches("backup")
