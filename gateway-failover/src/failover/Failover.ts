@@ -1,4 +1,6 @@
-import { Clock, Duration, Effect, Option, Ref } from "effect"
+import { Clock, Duration, Effect, Match, Option, Ref } from "effect"
+import type { Link } from "../domain/Link.ts"
+import type { Mode } from "../domain/Mode.ts"
 import { HostNetwork } from "../network/HostNetwork.ts"
 import { ModeSetting } from "../mode/ModeSetting.ts"
 import { LinkProbe } from "../probe/LinkProbe.ts"
@@ -17,6 +19,13 @@ interface BackupObservation {
   readonly at: number
 }
 
+interface Situation {
+  readonly primary: Observation
+  readonly backupUp: boolean
+  readonly active: Option.Option<Link>
+  readonly now: number
+}
+
 const observe = (up: boolean, now: number) => (previous: Option.Option<Observation>) =>
   previous.pipe(
     Option.filter((status) => status.up === up),
@@ -28,6 +37,23 @@ const isDue = (now: number) => (last: Option.Option<BackupObservation>) =>
     onNone: () => true,
     onSome: (observation) => now - observation.at >= Duration.toMillis(backupIdleCadence),
   })
+
+const automaticTarget = ({ primary, backupUp, active, now }: Situation): Option.Option<Link> => {
+  const stableFor = now - primary.since
+  if (primary.up) {
+    return stableFor >= Duration.toMillis(returnToPrimaryAfter) ? Option.some("primary") : active
+  }
+  return backupUp && stableFor >= Duration.toMillis(switchToBackupAfter) ? Option.some("backup") : active
+}
+
+const target = (mode: Mode, situation: Situation): Option.Option<Link> =>
+  Match.value(mode).pipe(
+    Match.when("observe", () => Option.none<Link>()),
+    Match.when("force-primary", () => Option.some<Link>("primary")),
+    Match.when("force-backup", () => Option.some<Link>("backup")),
+    Match.when("automatic", () => automaticTarget(situation)),
+    Match.exhaustive,
+  )
 
 export const runFailover = Effect.gen(function* () {
   const probe = yield* LinkProbe
@@ -50,26 +76,17 @@ export const runFailover = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const primaryUp = yield* probe.reaches("primary")
     const previous = yield* Ref.get(primaryStatus)
-    const status = observe(primaryUp, now)(previous)
-    yield* Ref.set(primaryStatus, Option.some(status))
-    const stableFor = now - status.since
+    const primary = observe(primaryUp, now)(previous)
+    yield* Ref.set(primaryStatus, Option.some(primary))
     const active = yield* network.activeLink
-    const onBackup = Option.contains(active, "backup")
-    const backupUp = yield* backupReachable(now, !primaryUp || onBackup)
+    const backupUp = yield* backupReachable(now, !primaryUp || Option.contains(active, "backup"))
     const mode = yield* modeSetting.current
-    if (mode === "observe") {
-      return
-    }
 
-    if (primaryUp) {
-      if (onBackup && stableFor >= Duration.toMillis(returnToPrimaryAfter)) {
-        yield* network.use("primary")
-      }
+    const next = target(mode, { primary, backupUp, active, now })
+    if (Option.isNone(next) || Option.contains(active, next.value)) {
       return
     }
-    if (!onBackup && backupUp && stableFor >= Duration.toMillis(switchToBackupAfter)) {
-      yield* network.use("backup")
-    }
+    yield* network.use(next.value)
   })
 
   return yield* cycle.pipe(Effect.andThen(Effect.sleep("30 seconds")), Effect.forever)

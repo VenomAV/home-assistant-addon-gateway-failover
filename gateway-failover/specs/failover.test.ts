@@ -127,4 +127,30 @@ describe("failover", () => {
       assert.deepStrictEqual(applied, [])
     }).pipe(Effect.provide(world({ reachable: { primary: false, backup: true }, mode: "observe" }))),
   )
+
+  it.effect("uses the backup link when forced, even with a healthy primary", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("1 minute")
+
+      const applied = yield* switches
+      assert.deepStrictEqual(applied, ["backup"])
+    }).pipe(Effect.provide(world({ mode: "force-backup" }))),
+  )
+
+  it.effect("uses the primary link when forced, even with the primary down", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("5 minutes")
+
+      const applied = yield* switches
+      assert.deepStrictEqual(applied, ["primary"])
+    }).pipe(
+      Effect.provide(
+        world({ reachable: { primary: false, backup: true }, active: Option.some("backup"), mode: "force-primary" }),
+      ),
+    ),
+  )
 })
