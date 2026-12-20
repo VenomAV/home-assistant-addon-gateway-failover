@@ -1,5 +1,6 @@
 import { Clock, Duration, Effect, Option, Ref } from "effect"
 import { HostNetwork } from "../network/HostNetwork.ts"
+import { ModeSetting } from "../mode/ModeSetting.ts"
 import { LinkProbe } from "../probe/LinkProbe.ts"
 
 const switchToBackupAfter = Duration.minutes(2)
@@ -31,6 +32,7 @@ const isDue = (now: number) => (last: Option.Option<BackupObservation>) =>
 export const runFailover = Effect.gen(function* () {
   const probe = yield* LinkProbe
   const network = yield* HostNetwork
+  const modeSetting = yield* ModeSetting
   const primaryStatus = yield* Ref.make(Option.none<Observation>())
   const lastBackup = yield* Ref.make(Option.none<BackupObservation>())
 
@@ -54,6 +56,10 @@ export const runFailover = Effect.gen(function* () {
     const active = yield* network.activeLink
     const onBackup = Option.contains(active, "backup")
     const backupUp = yield* backupReachable(now, !primaryUp || onBackup)
+    const mode = yield* modeSetting.current
+    if (mode === "observe") {
+      return
+    }
 
     if (primaryUp) {
       if (onBackup && stableFor >= Duration.toMillis(returnToPrimaryAfter)) {

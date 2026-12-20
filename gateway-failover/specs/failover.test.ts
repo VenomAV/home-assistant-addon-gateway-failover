@@ -116,4 +116,15 @@ describe("failover", () => {
       assert.deepStrictEqual(applied, ["backup"])
     }).pipe(Effect.provide(world({ reachable: { primary: false, backup: true } }))),
   )
+
+  it.effect("only observes in observe mode", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("5 minutes")
+
+      const applied = yield* switches
+      assert.deepStrictEqual(applied, [])
+    }).pipe(Effect.provide(world({ reachable: { primary: false, backup: true }, mode: "observe" }))),
+  )
 })

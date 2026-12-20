@@ -1,5 +1,7 @@
 import { Context, Effect, Layer, Option, Ref } from "effect"
 import type { Link } from "../../src/domain/Link.ts"
+import type { Mode } from "../../src/domain/Mode.ts"
+import { ModeSetting } from "../../src/mode/ModeSetting.ts"
 import { HostNetwork } from "../../src/network/HostNetwork.ts"
 import { LinkProbe } from "../../src/probe/LinkProbe.ts"
 
@@ -8,6 +10,7 @@ export interface WorldState {
   readonly active: Option.Option<Link>
   readonly probes: Readonly<Record<Link, number>>
   readonly switches: ReadonlyArray<Link>
+  readonly mode: Mode
 }
 
 const initialState: WorldState = {
@@ -15,6 +18,7 @@ const initialState: WorldState = {
   active: Option.some("primary"),
   probes: { primary: 0, backup: 0 },
   switches: [],
+  mode: "automatic",
 }
 
 export class World extends Context.Service<World, Ref.Ref<WorldState>>()("specs/World") {}
@@ -49,8 +53,18 @@ const hostNetwork = Layer.effect(
   }),
 )
 
-export const world = (overrides: Partial<Pick<WorldState, "reachable" | "active">> = {}) =>
-  Layer.mergeAll(linkProbe, hostNetwork).pipe(
+const modeSetting = Layer.effect(
+  ModeSetting,
+  Effect.gen(function* () {
+    const world = yield* World
+    return ModeSetting.of({
+      current: Ref.get(world).pipe(Effect.map((state) => state.mode)),
+    })
+  }),
+)
+
+export const world = (overrides: Partial<Pick<WorldState, "reachable" | "active" | "mode">> = {}) =>
+  Layer.mergeAll(linkProbe, hostNetwork, modeSetting).pipe(
     Layer.provideMerge(Layer.effect(World, Ref.make({ ...initialState, ...overrides }))),
   )
 
@@ -79,3 +93,6 @@ export const setReachable = (link: Link, reachable: boolean) =>
       })),
     ),
   )
+
+export const setMode = (mode: Mode) =>
+  World.pipe(Effect.flatMap((world) => Ref.update(world, (state) => ({ ...state, mode }))))
