@@ -241,5 +241,8 @@ const prepareData = async (mode: Mode | undefined) => {
   await mkdir(dataDirectory, { recursive: true })
   await writeFile(join(dataDirectory, "options.json"), JSON.stringify(options))
   const modeFile = join(dataDirectory, "mode.json")
-  await (mode === undefined ? rm(modeFile, { force: true }) : writeFile(modeFile, JSON.stringify(mode)))
+  await rm(modeFile, { force: true })
+  if (mode !== undefined) {
+    await writeFile(modeFile, JSON.stringify(mode))
+  }
 }
