@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
+import { messages } from "./support/core.ts"
 import { eventually, profiles, seconds, Simulation, throughout } from "./support/simulation.ts"
 
 let simulation: Simulation
@@ -23,6 +24,9 @@ describe("problems", () => {
         problem_link: "backup",
         problem_message: "interface busy",
       }),
+    )
+    await eventually(() =>
+      expect(simulation.core.notifications).toEqual([messages.switchFailure("backup", "interface busy")]),
     )
     await simulation.refuseUpdates(null)
     await simulation.expectRoutedThrough("backup", seconds(10))

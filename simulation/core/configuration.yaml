@@ -1,0 +1,7 @@
+frontend:
+api:
+config:
+automation: !include automations.yaml
+
+logger:
+  default: warning

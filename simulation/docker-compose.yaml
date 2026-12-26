@@ -71,6 +71,22 @@ services:
       lan:
         ipv4_address: 172.31.178.3
 
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2
+    entrypoint:
+      - sh
+      - -c
+      - "[ -f /config/automations.yaml ] || echo '[]' > /config/automations.yaml; exec /init"
+    volumes:
+      - core:/config
+      - ./core/configuration.yaml:/config/configuration.yaml:ro
+      - ../blueprints/automation:/config/blueprints/automation/venom:ro
+    ports:
+      - 127.0.0.1::8123
+    networks:
+      lan:
+        ipv4_address: 172.31.178.20
+
   addon:
     build: ../gateway-failover
     network_mode: service:host
@@ -82,6 +98,9 @@ services:
       - ./.data:/data
     profiles: [addon]
     depends_on: [host, mosquitto]
+
+volumes:
+  core:
 
 networks:
   lan:

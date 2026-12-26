@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
+import { messages } from "./support/core.ts"
 import { eventually, profiles, seconds, Simulation, throughout } from "./support/simulation.ts"
 
 let simulation: Simulation
@@ -24,6 +25,8 @@ describe("add-on lifecycle", () => {
       const { updates } = await simulation.supervisor()
       expect(updates).toHaveLength(1)
     })
+    expect(simulation.core.notifications).toEqual([messages.backup])
+    expect(simulation.core.reactions).toEqual(["backup"])
   })
 
   it("leaves the backup in place and goes offline when it crashes", async () => {
@@ -35,6 +38,7 @@ describe("add-on lifecycle", () => {
     await throughout(seconds(10), async () => {
       expect((await simulation.supervisor()).route).toBe(profiles.backup.gateway)
     })
+    await eventually(() => expect(simulation.core.notifications).toContain(messages.unresponsive), seconds(30))
   })
 
   it("goes offline when it stops", async () => {

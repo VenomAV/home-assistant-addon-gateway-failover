@@ -7,6 +7,11 @@ Home Assistant add-on that moves the host's default gateway and DNS to a backup 
 - `gateway-failover/`: the add-on. It is the Docker build context, so everything the image needs lives here.
   - `src/`: application code.
   - `specs/`: tests, run with vitest.
+  - `config.yaml`: add-on manifest, with the options schema.
+  - `DOCS.md`: the documentation tab shown by Home Assistant.
+- `blueprints/automation/gateway_failover.yaml`: the reactions blueprint.
+- `simulation/`: Docker Compose with the real add-on image, two gateways, a fake Internet, a fake Supervisor, Mosquitto and Home Assistant Core running the blueprint, driven by vitest. The add-on runs on a 10x clock (`TIME_SCALE`); Core runs on real time.
+- `repository.yaml`: add-on repository manifest.
 
 ## Commands
 
@@ -17,6 +22,13 @@ Run from `gateway-failover/`:
 - `pnpm lint`: oxlint with `@doubleloop-io/oxlint-plugin-effect`. Warnings fail the run.
 
 All three must pass before a commit.
+
+Run from `simulation/`, with Docker running:
+
+- `pnpm test`: all scenarios, about ten minutes. The machine must not sleep meanwhile.
+- `pnpm typecheck`: TypeScript.
+
+Run them after changing the add-on's behavior, its image or the blueprint. The Core image version in `docker-compose.yaml` follows the production one.
 
 ## Code rules
 

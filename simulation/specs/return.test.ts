@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
-import { seconds, Simulation, throughout } from "./support/simulation.ts"
+import { messages } from "./support/core.ts"
+import { eventually, seconds, Simulation, throughout } from "./support/simulation.ts"
 
 let simulation: Simulation
 
@@ -19,6 +20,8 @@ describe("primary recovery", () => {
     const { updates } = await simulation.supervisor()
     expect(updates).toHaveLength(1)
     expect(updates[0]?.reactivated).toBe(false)
+    await eventually(() => expect(simulation.core.notifications).toEqual([messages.primary]), seconds(5))
+    expect(simulation.core.reactions).toEqual(["primary"])
   })
 
   it("restarts the wait when the primary drops again", async () => {

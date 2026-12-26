@@ -1,0 +1,215 @@
+blueprint:
+  name: Gateway Failover reactions
+  description: >-
+    Reacts to the Gateway Failover add-on: notifies when Home Assistant moves to the backup link
+    and back, when the backup link is unavailable, when a switch fails and when the add-on stops
+    responding, reminds daily while on the backup link, and runs your own actions on each move.
+  domain: automation
+  source_url: https://github.com/VenomAV/home-assistant-addon-gateway-failover/blob/main/blueprints/automation/gateway_failover.yaml
+  input:
+    entities:
+      name: Add-on entities
+      collapsed: true
+      input:
+        active_link:
+          name: Active link
+          default: sensor.gateway_failover_active_link
+          selector:
+            entity:
+              domain: sensor
+        primary_link:
+          name: Primary link
+          default: binary_sensor.gateway_failover_primary_link
+          selector:
+            entity:
+              domain: binary_sensor
+        backup_link:
+          name: Backup link
+          default: binary_sensor.gateway_failover_backup_link
+          selector:
+            entity:
+              domain: binary_sensor
+        problem:
+          name: Problem
+          default: sensor.gateway_failover_problem
+          selector:
+            entity:
+              domain: sensor
+    actions:
+      name: Actions
+      input:
+        notify:
+          name: Notify
+          description: Actions that send a notification. The text is in the `message` variable.
+          default:
+            - action: persistent_notification.create
+              data:
+                title: Gateway Failover
+                message: "{{ message }}"
+          selector:
+            action: {}
+        on_backup:
+          name: On backup
+          description: Actions to run when Home Assistant moves to the backup link, such as stopping heavy uploads.
+          default: []
+          selector:
+            action: {}
+        on_primary:
+          name: On primary
+          description: Actions to run when Home Assistant returns to the primary link.
+          default: []
+          selector:
+            action: {}
+    timing:
+      name: Timing
+      collapsed: true
+      input:
+        backup_unavailable_delay:
+          name: Backup unavailable delay
+          description: How long the backup link must be unavailable, with the primary working, before notifying.
+          default:
+            minutes: 10
+          selector:
+            duration: {}
+        unresponsive_delay:
+          name: Unresponsive delay
+          description: How long the add-on must be silent before notifying.
+          default:
+            minutes: 5
+          selector:
+            duration: {}
+        reminder_time:
+          name: Reminder time
+          description: Time of the daily reminder while on the backup link.
+          default: "09:00:00"
+          selector:
+            time: {}
+    messages:
+      name: Messages
+      collapsed: true
+      input:
+        message_backup:
+          name: Moved to backup
+          default: Home Assistant moved to the backup link because the primary link has no Internet access.
+          selector:
+            text:
+              multiline: true
+        message_primary:
+          name: Back on primary
+          default: Home Assistant is back on the primary link.
+          selector:
+            text:
+              multiline: true
+        message_backup_unavailable:
+          name: Backup unavailable
+          default: The backup link has no Internet access, so failover is not available.
+          selector:
+            text:
+              multiline: true
+        message_switch_failure:
+          name: Switch failure
+          description: The variables `problem_link` and `problem_message` hold the link and the error.
+          default: "Gateway Failover could not switch to the {{ problem_link }} link: {{ problem_message }}"
+          selector:
+            text:
+              multiline: true
+        message_unresponsive:
+          name: Add-on unresponsive
+          default: The Gateway Failover add-on is not responding.
+          selector:
+            text:
+              multiline: true
+        message_reminder:
+          name: Daily reminder
+          default: Home Assistant is still on the backup link.
+          selector:
+            text:
+              multiline: true
+
+mode: queued
+max: 20
+
+triggers:
+  - trigger: state
+    entity_id: !input active_link
+    from: primary
+    to: backup
+    id: backup
+  - trigger: state
+    entity_id: !input active_link
+    from: backup
+    to: primary
+    id: primary
+  - trigger: state
+    entity_id: !input backup_link
+    to: "off"
+    for: !input backup_unavailable_delay
+    id: backup_unavailable
+  - trigger: state
+    entity_id: !input problem
+    to: switch_failure
+    id: switch_failure
+  - trigger: state
+    entity_id: !input active_link
+    to: unavailable
+    for: !input unresponsive_delay
+    id: unresponsive
+  - trigger: time
+    at: !input reminder_time
+    id: reminder
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: backup
+        sequence:
+          - variables:
+              message: !input message_backup
+          - sequence: !input notify
+          - sequence: !input on_backup
+      - conditions:
+          - condition: trigger
+            id: primary
+        sequence:
+          - variables:
+              message: !input message_primary
+          - sequence: !input notify
+          - sequence: !input on_primary
+      - conditions:
+          - condition: trigger
+            id: backup_unavailable
+          - condition: state
+            entity_id: !input primary_link
+            state: "on"
+        sequence:
+          - variables:
+              message: !input message_backup_unavailable
+          - sequence: !input notify
+      - conditions:
+          - condition: trigger
+            id: switch_failure
+        sequence:
+          - variables:
+              problem_link: "{{ trigger.to_state.attributes.link }}"
+              problem_message: "{{ trigger.to_state.attributes.message }}"
+          - variables:
+              message: !input message_switch_failure
+          - sequence: !input notify
+      - conditions:
+          - condition: trigger
+            id: unresponsive
+        sequence:
+          - variables:
+              message: !input message_unresponsive
+          - sequence: !input notify
+      - conditions:
+          - condition: trigger
+            id: reminder
+          - condition: state
+            entity_id: !input active_link
+            state: backup
+        sequence:
+          - variables:
+              message: !input message_reminder
+          - sequence: !input notify

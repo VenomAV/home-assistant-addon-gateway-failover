@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
+import { messages } from "./support/core.ts"
 import { eventually, profiles, seconds, Simulation, throughout } from "./support/simulation.ts"
 
 let simulation: Simulation
@@ -20,6 +21,8 @@ describe("primary outage", () => {
 
     await simulation.expectRoutedThrough("backup")
     expect(simulation.state).toMatchObject({ primary_up: false, backup_up: true, problem: "none" })
+    await eventually(() => expect(simulation.core.notifications).toEqual([messages.backup]), seconds(5))
+    expect(simulation.core.reactions).toEqual(["backup"])
   })
 
   it("only observes by default", async () => {
@@ -75,5 +78,6 @@ describe("backup outage", () => {
 
     await eventually(() => expect(simulation.state).toMatchObject({ active: "primary", primary_up: true, backup_up: false }))
     await noUpdates()
+    await eventually(() => expect(simulation.core.notifications).toEqual([messages.backupUnavailable]), seconds(15))
   })
 })

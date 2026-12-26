@@ -1,8 +1,9 @@
 import { connectAsync, type MqttClient } from "mqtt"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { expect, vi } from "vitest"
+import { expect, inject, vi } from "vitest"
 import { compose, directory, docker, project, publishedPort } from "./compose.ts"
+import { Core } from "./core.ts"
 
 export type Link = "primary" | "backup"
 export type Mode = "automatic" | "force-primary" | "force-backup" | "observe"
@@ -90,15 +91,20 @@ export class Simulation {
   readonly availability: Array<string> = []
   readonly modes: Array<string> = []
 
+  readonly core: Core
+
   private readonly mqtt: MqttClient
   private readonly control: string
 
-  private constructor(mqtt: MqttClient, control: string) {
+  private constructor(mqtt: MqttClient, control: string, core: Core) {
     this.mqtt = mqtt
     this.control = control
+    this.core = core
   }
 
-  static async start(setup: { readonly mode?: Mode; readonly active?: Link } = {}) {
+  static async start(
+    setup: { readonly mode?: Mode; readonly active?: Link; readonly reactions?: Record<string, unknown> } = {},
+  ) {
     const control = await publishedPort("host", 8080)
     const broker = (await publishedPort("mosquitto", 1883)).replace("http://", "mqtt://")
     await compose("--profile", "addon", "rm", "--stop", "--force", "addon")
@@ -109,7 +115,9 @@ export class Simulation {
     await Promise.all(
       Object.values(topics).map((topic) => mqtt.publishAsync(topic, "", { retain: true })),
     )
-    const simulation = new Simulation(mqtt, control)
+    const core = await Core.connect(inject("token"))
+    await core.configure(setup.reactions)
+    const simulation = new Simulation(mqtt, control, core)
     mqtt.on("message", (topic, payload) => simulation.receive(topic, payload.toString()))
     await mqtt.subscribeAsync([topics.state, topics.availability, topics.mode])
     await simulation.startAddon()
@@ -119,6 +127,7 @@ export class Simulation {
   async stop() {
     await compose("--profile", "addon", "rm", "--stop", "--force", "addon")
     await this.mqtt.endAsync()
+    this.core.close()
   }
 
   async startAddon() {
