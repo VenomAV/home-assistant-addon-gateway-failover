@@ -1,6 +1,7 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
-import { Config, Effect, FileSystem, Layer, Schedule, Schema } from "effect"
+import { Clock, Config, Effect, FileSystem, Layer, Schedule, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
+import * as AcceleratedClock from "./accelerated-clock/AcceleratedClock.ts"
 import { runFailover } from "./failover/Failover.ts"
 import * as ModeFile from "./mode-file/ModeFile.ts"
 import * as MqttJs from "./mqtt-js/MqttJs.ts"
@@ -43,4 +44,13 @@ const application = Effect.gen(function* () {
 
 const platform = Layer.merge(NodeServices.layer, FetchHttpClient.layer)
 
-NodeRuntime.runMain(application.pipe(Effect.provide(platform)))
+const program = Effect.gen(function* () {
+  const timeScale = yield* Config.Int("TIME_SCALE").pipe(Config.withDefault(1))
+  if (timeScale === 1) {
+    return yield* application
+  }
+  yield* Effect.logWarning("Running on an accelerated clock", `scale ${timeScale}`)
+  return yield* application.pipe(Effect.provideService(Clock.Clock, AcceleratedClock.make(timeScale)))
+})
+
+NodeRuntime.runMain(program.pipe(Effect.provide(platform)))
