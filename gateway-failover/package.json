@@ -13,7 +13,9 @@
     "lint": "oxlint --deny-warnings"
   },
   "dependencies": {
-    "effect": "^4.2.1"
+    "@effect/platform-node": "4.2.1",
+    "effect": "^4.2.1",
+    "mqtt": "^5.18.1"
   },
   "devDependencies": {
     "@doubleloop-io/oxlint-plugin-effect": "^0.2.0",
