@@ -19,6 +19,22 @@ describe("options", () => {
     }),
   )
 
+  it.effect("accepts the same probe address on several ports of one link", () =>
+    Effect.sync(() => {
+      const ports = {
+        ...valid,
+        primary: {
+          ...valid.primary,
+          probes: [
+            { address: "1.0.0.1", port: 443 },
+            { address: "1.0.0.1", port: 80 },
+          ],
+        },
+      }
+      assert.isTrue(Exit.isSuccess(decodeOptions(ports)))
+    }),
+  )
+
   it.effect("rejects a probe target that is also a nameserver", () =>
     Effect.sync(() => {
       const dns = { ...valid, primary: { ...valid.primary, probes: [{ address: "1.1.1.1", port: 443 }] } }

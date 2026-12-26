@@ -22,11 +22,15 @@ interface Profiles {
   readonly backup: Profile
 }
 
+const probeAddresses = (profile: Profile) => profile.probes.map((probe) => probe.address)
+
 const disjointProbes = Schema.makeFilter<Profiles>(({ primary, backup }) => {
-  const probes = [primary, backup].flatMap((profile) => profile.probes.map((probe) => probe.address))
-  const routed = new Set([primary, backup].flatMap((profile) => [profile.gateway, ...profile.nameservers]))
-  const disjoint = new Set(probes).size === probes.length && probes.every((address) => !routed.has(address))
-  return disjoint || "probe targets must differ from each other and from every gateway and nameserver"
+  const reserved = [primary, backup].flatMap((profile) => [profile.gateway, ...profile.nameservers])
+  const backupProbes = probeAddresses(backup)
+  const shared = probeAddresses(primary).filter((address) => backupProbes.includes(address))
+  const reservedProbes = [...probeAddresses(primary), ...backupProbes].filter((address) => reserved.includes(address))
+  const disjoint = shared.length === 0 && reservedProbes.length === 0
+  return disjoint || "probe targets must differ between links and from every gateway and nameserver"
 })
 
 export class Options extends Schema.Class<Options>("Options")(
