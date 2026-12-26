@@ -75,6 +75,7 @@ const modeSetting = Layer.effect(
     const world = yield* World
     return ModeSetting.of({
       current: Ref.get(world).pipe(Effect.map((state) => state.mode)),
+      change: (mode) => Ref.update(world, (state) => ({ ...state, mode })),
     })
   }),
 )

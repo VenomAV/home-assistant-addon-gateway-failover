@@ -5,5 +5,6 @@ export class ModeSetting extends Context.Service<
   ModeSetting,
   {
     readonly current: Effect.Effect<Mode>
+    readonly change: (mode: Mode) => Effect.Effect<void>
   }
 >()("gateway-failover/mode/ModeSetting") {}
