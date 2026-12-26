@@ -119,20 +119,28 @@ export const runFailover = Effect.gen(function* () {
     yield* Ref.set(lastPublished, Option.some(status))
   })
 
-  const cycle = Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis
-    const primaryUp = yield* probe.reaches("primary")
-    const previous = yield* Ref.get(primaryStatus)
-    const primary = observe(primaryUp, now)(previous)
-    yield* Ref.set(primaryStatus, Option.some(primary))
-    const active = yield* network.activeLink
-    const backupUp = yield* backupReachable(now, !primaryUp || Option.contains(active, "backup"))
-    const mode = yield* modeSetting.current
+  const cycle = Effect.fnUntraced(
+    function* () {
+      const now = yield* Clock.currentTimeMillis
+      const primaryUp = yield* probe.reaches("primary")
+      const previous = yield* Ref.get(primaryStatus)
+      const primary = observe(primaryUp, now)(previous)
+      yield* Ref.set(primaryStatus, Option.some(primary))
+      const active = yield* network.activeLink
+      const backupUp = yield* backupReachable(now, !primaryUp || Option.contains(active, "backup"))
+      const mode = yield* modeSetting.current
 
-    const next = target(mode, { primary, backupUp, active, now })
-    const outcome = yield* apply(active, next)
-    yield* publish({ ...outcome, primaryUp, backupUp })
-  })
+      const next = target(mode, { primary, backupUp, active, now })
+      const outcome = yield* apply(active, next)
+      yield* publish({ ...outcome, primaryUp, backupUp })
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.catchTag("HostNetworkUnreadable", (error) =>
+          Effect.logWarning("Skipping cycle, host network unreadable", error.message),
+        ),
+      ),
+  )
 
-  return yield* cycle.pipe(Effect.andThen(Effect.sleep("30 seconds")), Effect.forever)
+  return yield* cycle().pipe(Effect.andThen(Effect.sleep("30 seconds")), Effect.forever)
 })

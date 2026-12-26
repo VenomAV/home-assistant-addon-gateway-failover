@@ -4,7 +4,16 @@ import { TestClock } from "effect/testing"
 import { SwitchFailure, UnexpectedGateway } from "../src/domain/Problem.ts"
 import type { Status } from "../src/domain/Status.ts"
 import { runFailover } from "../src/failover/Failover.ts"
-import { activeLink, probeCount, published, setReachable, setSwitchFails, switches, world } from "./support/World.ts"
+import {
+  activeLink,
+  probeCount,
+  published,
+  setNetworkReadable,
+  setReachable,
+  setSwitchFails,
+  switches,
+  world,
+} from "./support/World.ts"
 
 describe("failover", () => {
   it.effect("moves to the backup link after the primary has been down for two minutes", () =>
@@ -264,5 +273,22 @@ describe("failover", () => {
     }).pipe(
       Effect.provide(world({ reachable: { primary: false, backup: false }, active: Option.some("backup") })),
     ),
+  )
+
+  it.effect("skips cycles while the host network cannot be read", () =>
+    Effect.gen(function* () {
+      yield* Effect.forkChild(runFailover)
+
+      yield* TestClock.adjust("5 minutes")
+      const appliedWhileUnreadable = yield* switches
+      const publishedWhileUnreadable = yield* published
+      assert.deepStrictEqual(appliedWhileUnreadable, [])
+      assert.deepStrictEqual(publishedWhileUnreadable, [])
+
+      yield* setNetworkReadable(true)
+      yield* TestClock.adjust("30 seconds")
+      const statuses = yield* published
+      assert.strictEqual(statuses.length, 1)
+    }).pipe(Effect.provide(world({ active: Option.none(), networkReadable: false }))),
   )
 })

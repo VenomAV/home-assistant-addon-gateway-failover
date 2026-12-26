@@ -6,10 +6,14 @@ export class SwitchFailed extends Schema.TaggedError<SwitchFailed>()("SwitchFail
   message: Schema.String,
 }) {}
 
+export class HostNetworkUnreadable extends Schema.TaggedError<HostNetworkUnreadable>()("HostNetworkUnreadable", {
+  message: Schema.String,
+}) {}
+
 export class HostNetwork extends Context.Service<
   HostNetwork,
   {
-    readonly activeLink: Effect.Effect<Option.Option<Link>>
+    readonly activeLink: Effect.Effect<Option.Option<Link>, HostNetworkUnreadable>
     readonly use: (link: Link) => Effect.Effect<void, SwitchFailed>
   }
 >()("gateway-failover/network/HostNetwork") {}

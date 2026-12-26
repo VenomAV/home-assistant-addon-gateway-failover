@@ -3,7 +3,7 @@ import type { Link } from "../../src/domain/Link.ts"
 import type { Mode } from "../../src/domain/Mode.ts"
 import type { Status } from "../../src/domain/Status.ts"
 import { ModeSetting } from "../../src/mode/ModeSetting.ts"
-import { HostNetwork, SwitchFailed } from "../../src/network/HostNetwork.ts"
+import { HostNetwork, HostNetworkUnreadable, SwitchFailed } from "../../src/network/HostNetwork.ts"
 import { LinkProbe } from "../../src/probe/LinkProbe.ts"
 import { StatusPublisher } from "../../src/status/StatusPublisher.ts"
 
@@ -15,6 +15,7 @@ export interface WorldState {
   readonly mode: Mode
   readonly published: ReadonlyArray<Status>
   readonly switchFails: boolean
+  readonly networkReadable: boolean
 }
 
 const initialState: WorldState = {
@@ -25,6 +26,7 @@ const initialState: WorldState = {
   mode: "automatic",
   published: [],
   switchFails: false,
+  networkReadable: true,
 }
 
 export class World extends Context.Service<World, Ref.Ref<WorldState>>()("specs/World") {}
@@ -48,7 +50,13 @@ const hostNetwork = Layer.effect(
   Effect.gen(function* () {
     const world = yield* World
     return HostNetwork.of({
-      activeLink: Ref.get(world).pipe(Effect.map((state) => state.active)),
+      activeLink: Effect.gen(function* () {
+        const state = yield* Ref.get(world)
+        if (!state.networkReadable) {
+          return yield* new HostNetworkUnreadable({ message: "supervisor unavailable" })
+        }
+        return state.active
+      }),
       use: (link) =>
         Effect.gen(function* () {
           const state = yield* Ref.get(world)
@@ -81,7 +89,7 @@ const statusPublisher = Layer.effect(
   }),
 )
 
-export const world = (overrides: Partial<Pick<WorldState, "reachable" | "active" | "mode" | "switchFails">> = {}) =>
+export const world = (overrides: Partial<Pick<WorldState, "reachable" | "active" | "mode" | "switchFails" | "networkReadable">> = {}) =>
   Layer.mergeAll(linkProbe, hostNetwork, modeSetting, statusPublisher).pipe(
     Layer.provideMerge(Layer.effect(World, Ref.make({ ...initialState, ...overrides }))),
   )
@@ -122,3 +130,6 @@ export const setMode = (mode: Mode) =>
 
 export const setSwitchFails = (switchFails: boolean) =>
   World.pipe(Effect.flatMap((world) => Ref.update(world, (state) => ({ ...state, switchFails }))))
+
+export const setNetworkReadable = (networkReadable: boolean) =>
+  World.pipe(Effect.flatMap((world) => Ref.update(world, (state) => ({ ...state, networkReadable }))))
