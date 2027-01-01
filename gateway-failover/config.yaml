@@ -1,5 +1,5 @@
 name: Gateway Failover
-version: "0.1.0"
+version: "0.1.1"
 slug: gateway_failover
 description: Moves the host gateway to a backup router when the primary loses Internet access
 url: https://github.com/VenomAV/home-assistant-addon-gateway-failover

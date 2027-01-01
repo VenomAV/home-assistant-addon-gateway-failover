@@ -1,0 +1,33 @@
+configuration:
+  interface:
+    name: Interface
+    description: The host interface, as listed in Settings > System > Network. It must use a static IPv4 address.
+  address:
+    name: Addresses
+    description: The interface's IPv4 addresses with prefix length, such as 192.168.1.3/24. The same in both profiles.
+  primary:
+    name: Primary link
+    description: The profile used while the primary link reaches the Internet.
+    fields:
+      gateway:
+        name: Gateway
+        description: The primary router's LAN address.
+      nameservers:
+        name: DNS servers
+        description: The DNS servers to use on the primary link.
+      probes:
+        name: Probes
+        description: Two or three public addresses and ports that accept TCP connections, reached through the primary router. They must differ from the backup probes and from every gateway and DNS server.
+  backup:
+    name: Backup link
+    description: The profile used while the primary link is down and the backup reaches the Internet.
+    fields:
+      gateway:
+        name: Gateway
+        description: The backup router's LAN address.
+      nameservers:
+        name: DNS servers
+        description: The DNS servers to use on the backup link.
+      probes:
+        name: Probes
+        description: Two or three public addresses and ports that accept TCP connections, reached through the backup router. They must differ from the primary probes and from every gateway and DNS server.

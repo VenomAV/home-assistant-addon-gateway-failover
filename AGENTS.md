@@ -9,6 +9,7 @@ Home Assistant add-on that moves the host's default gateway and DNS to a backup 
   - `specs/`: tests, run with vitest.
   - `config.yaml`: add-on manifest, with the options schema.
   - `DOCS.md`: the documentation tab shown by Home Assistant.
+  - `translations/en.yaml`: names and descriptions of the options in the configuration form. Keep it in step with the schema in `config.yaml`.
 - `blueprints/automation/gateway_failover.yaml`: the reactions blueprint.
 - `simulation/`: Docker Compose with the real add-on image, two gateways, a fake Internet, a fake Supervisor, Mosquitto and Home Assistant Core running the blueprint, driven by vitest. The add-on runs on a 10x clock (`TIME_SCALE`); Core runs on real time.
 - `repository.yaml`: add-on repository manifest.
